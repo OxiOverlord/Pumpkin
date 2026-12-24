@@ -1,0 +1,62 @@
+name: Windows Build and Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      rust_toolchain_version:
+        description: Rust toolchain version to use
+        required: false
+        default: stable
+        type: string
+      release_lto:
+        description: LTO mode for the release builds (off, thin or fat)
+        required: false
+        default: "off"
+        type: choice
+        options:
+          - "off"
+          - thin
+          - fat
+      release_codegen_units:
+        description: Codegen units for the release builds
+        required: false
+        default: "16"
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: "2"
+  CI_RUST_TOOLCHAIN_VER: ${{ inputs.rust_toolchain_version || 'stable' }}
+  RUSTFLAGS: "-Dwarnings"
+  TARGET: x86_64-pc-windows-msvc
+
+jobs:
+  windows:
+    name: Lint, test and build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: rustup update stable
+      - run: rustup component add rustfmt clippy
+      - run: rustup target add ${{ env.TARGET }} wasm32-wasip3
+      - uses: taiki-e/install-action@nextest
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ env.TARGET }}  
+      - run: cargo fmt --check
+      - run: cargo clippy --target ${{ env.TARGET }} --all-targets --all-features
+      - run: cargo nextest run --target ${{ env.TARGET }} --workspace --no-tests=pass
+      - run: cargo test --target ${{ env.TARGET }} --workspace --doc
+      - run: cargo run --target ${{ env.TARGET }} -p pumpkin-headless-client-bot
+      - run: cargo build --target ${{ env.TARGET }} --release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pumpkin-Windows.exe
+          path: target/${{ env.TARGET }}/release/pumpkin.exe
+          if-no-files-found: error
